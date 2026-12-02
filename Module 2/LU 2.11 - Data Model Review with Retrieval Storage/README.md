@@ -225,6 +225,30 @@ git push origin retrieval-schema-repair
 
 4. Paste your `npm test` output (all 20 passing) into the PR description.
 
+## Retrieval-Model Decisions
+
+### Decision 1: Store embeddings as pgvector values
+Spec said: Each incident is split into chunks, and each chunk has a 1,536-dimension embedding.
+Schema decided: `incident_chunks.embedding` is `vector(1536) NOT NULL`, with an HNSW cosine-distance index.
+Reason: The native vector type supports similarity search, and the index serves the frequent "three most similar incidents" query.
+
+### Decision 2: Cascade deletes from incidents to chunks
+Spec said: Every chunk must reference its authoritative incident and have no meaning without it.
+Schema decided: `incident_chunks.incident_id` is a `BIGINT NOT NULL` foreign key to `incidents.id` with `ON DELETE CASCADE`.
+Reason: The types match, and deleting an incident automatically removes its derived chunks instead of leaving orphan retrieval results.
+
+### Decision 3: Denormalise retrieval filter metadata
+Spec said: Similarity search filters by relational metadata, including team and severity.
+Schema decided: Each chunk stores `team_id BIGINT NOT NULL` and `severity TEXT NOT NULL`.
+Reason: These copied values let the hybrid retrieval query filter candidates by team and severity alongside vector similarity.
+
+## Rejected Shape
+
+### Shape: One embedding column on incidents
+What it was: A single `embedding` column directly on `incidents`.
+Why rejected: Long incident descriptions are split into multiple chunks, each of which needs its own vector.
+What would break: One vector for the whole incident loses chunk-level retrieval granularity, so a query cannot match and return the most relevant portion of a multi-paragraph incident.
+
 ---
 
 ## What You May Not Do
